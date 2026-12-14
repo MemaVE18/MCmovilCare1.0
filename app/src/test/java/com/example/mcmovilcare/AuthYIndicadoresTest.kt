@@ -176,4 +176,47 @@ class AuthYIndicadoresTest {
             nuevoMonto: Double?, requiereAut: Boolean, nuevaEvidencia: String
         ) {}
     }
+
+    @Test
+    fun ordenTrabajoViewModel_cubre_auditoria_tecnico_usuarios_y_perfil() = runTest {
+        val ordenInicial = OrdenTrabajo(
+            id = "ord-vm-1",
+            equipoModelo = "Samsung S23",
+            numeroSerie = "SN-VM1",
+            estado = "En diagnostico",
+            fechaIngreso = "14-12-2026"
+        )
+        repository.guardarOrden(ordenInicial)
+        usuarioDao.insertarUsuario(Usuario("u-vm-1", "Emanuel", "ema@duoc.cl", Rol.CLIENTE, "1234"))
+
+        val vm = com.example.mcmovilcare.viewmodel.OrdenTrabajoViewModel(repository, apiService)
+
+        var auditoOk = false
+        vm.auditarGarantiaOrden("ord-vm-1", "Garantía 180 días", "Revisión aprobada") { auditoOk = it }
+        assertTrue(auditoOk)
+
+        var tecnicoOk = false
+        vm.actualizarOrdenTecnico(
+            ordenId = "ord-vm-1",
+            estado = "Pend. autorizacion",
+            diagnostico = "Cambio pantalla",
+            monto = 85000.0,
+            requiereAut = true,
+            evidencia = "Foto OK"
+        ) { tecnicoOk = true }
+        assertTrue(tecnicoOk)
+
+        var creoUsuario = false
+        vm.crearUsuario("Nuevo Tec", "tec2@duoc.cl", "", Rol.TECNICO) { creoUsuario = true }
+        assertTrue(creoUsuario)
+
+        var perfilActualizado: Usuario? = null
+        vm.actualizarPerfilActual("u-vm-1", "Emanuel Castillo", "9999") { perfilActualizado = it }
+        assertEquals("Emanuel Castillo", perfilActualizado?.nombre)
+        assertEquals("9999", perfilActualizado?.password)
+
+        var perfilInexistente: Usuario? = Usuario("dummy", "", "", Rol.CLIENTE)
+        vm.actualizarPerfilActual("id-no-existe", "Nadie", "") { perfilInexistente = it }
+        assertNull(perfilInexistente)
+    }
 }
