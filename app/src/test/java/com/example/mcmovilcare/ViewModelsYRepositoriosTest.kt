@@ -347,6 +347,82 @@ class ViewModelsYRepositoriosTest {
         assertEquals(Rol.ADMIN, autenticado?.rol)
     }
 
+    @Test
+    fun prioridad11_cobertura_completa_ordenTrabajoViewModel() = runTest {
+        val usuarioBase = Usuario("u-admin", "Admin Inicial", "admin@duoc.cl", Rol.ADMIN, "1234")
+        repository.guardarUsuario(usuarioBase)
+
+        val orden = OrdenTrabajo(
+            id = "ord-vm-1",
+            equipoModelo = "MacBook Pro 14",
+            numeroSerie = "SN-MBP14",
+            estado = "En diagnostico",
+            fechaIngreso = "14-12-2026"
+        )
+        repository.guardarOrden(orden)
+
+        val vm = OrdenTrabajoViewModel(repository, fakeApiService)
+
+        var tecnicoCompletado = false
+        vm.actualizarOrdenTecnico(
+            ordenId = "ord-vm-1",
+            estado = "Pend. autorizacion",
+            diagnostico = "Cambio de bateria y pasta termica",
+            monto = 65000.0,
+            requiereAut = true,
+            evidencia = "Bateria inflada verificada"
+        ) {
+            tecnicoCompletado = true
+        }
+        assertTrue(tecnicoCompletado)
+        val ordenActualizada = repository.obtenerOrdenPorId("ord-vm-1")
+        assertEquals("Pend. autorizacion", ordenActualizada?.estado)
+        assertEquals(65000.0, ordenActualizada?.cotizacionMonto ?: 0.0, 0.01)
+
+        var auditoriaOk = false
+        vm.auditarGarantiaOrden(
+            ordenId = "ord-vm-1",
+            nuevaGarantia = "Garantia Vigente 6 Meses",
+            notaAuditoria = "Garantia aprobada por supervisor"
+        ) { exito ->
+            auditoriaOk = exito
+        }
+        assertTrue(auditoriaOk)
+
+        var usuarioCreadoOk = false
+        vm.crearUsuario(
+            nombre = "Supervisor Nuevo",
+            correo = "sup@duoc.cl",
+            password = "clave123",
+            rol = Rol.SUPERVISOR
+        ) {
+            usuarioCreadoOk = true
+        }
+        assertTrue(usuarioCreadoOk)
+        assertNotNull(repository.autenticarUsuario("sup@duoc.cl", "clave123"))
+
+        var perfilActualizado: Usuario? = null
+        vm.actualizarPerfilActual(
+            userId = "u-admin",
+            nuevoNombre = "Admin Modificado",
+            nuevaPassword = "nueva123"
+        ) { usuario ->
+            perfilActualizado = usuario
+        }
+        assertNotNull(perfilActualizado)
+        assertEquals("Admin Modificado", repository.obtenerUsuario("u-admin").first()?.nombre)
+
+        var perfilInexistente: Usuario? = usuarioBase
+        vm.actualizarPerfilActual(
+            userId = "id-inexistente",
+            nuevoNombre = "Nadie",
+            nuevaPassword = ""
+        ) { usuario ->
+            perfilInexistente = usuario
+        }
+        assertNull(perfilInexistente)
+    }
+
     private class FakeApiService : ApiService {
         var ordenesRemotas: List<OrdenTrabajo> = emptyList()
         var usuariosRemotos: List<Usuario> = emptyList()
