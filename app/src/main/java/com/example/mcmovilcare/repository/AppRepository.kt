@@ -5,6 +5,7 @@ import com.example.mcmovilcare.RetrofitClient
 import com.example.mcmovilcare.data.local.EquipoDao
 import com.example.mcmovilcare.data.local.OrdenTrabajoDao
 import com.example.mcmovilcare.data.local.UsuarioDao
+import com.example.mcmovilcare.model.AccionOrden
 import com.example.mcmovilcare.model.Equipo
 import com.example.mcmovilcare.model.OrdenTrabajo
 import com.example.mcmovilcare.model.Usuario
@@ -15,7 +16,7 @@ class AppRepository(
     private val equipoDao: EquipoDao,
     private val ordenTrabajoDao: OrdenTrabajoDao,
     private val apiService: ApiService = RetrofitClient.apiService
-) {
+) : BaseRepository() {
     val cliente = ClienteRepository(usuarioDao, equipoDao, ordenTrabajoDao)
     val tecnico = TecnicoRepository(equipoDao, ordenTrabajoDao)
     val admin = AdminRepository(usuarioDao, equipoDao, ordenTrabajoDao)
@@ -62,7 +63,6 @@ class AppRepository(
                 apiService.actualizarOrden(ordenId, ordenSincronizada)
             }
         } catch (_: Exception) {
-            // Se conserva la actualización local en Room si la API no responde
         }
     }
 
@@ -150,5 +150,45 @@ class AppRepository(
         sincronizarUsuariosDesdeApi()
         val encontrado = usuarioDao.obtenerPorEmail(correoNormalizado)
         return if (encontrado != null && encontrado.password == password) encontrado else null
+    }
+
+    suspend fun aplicarAccionOrden(ordenId: String, accion: AccionOrden): Result<OrdenTrabajo> {
+        return ejecutarSeguro {
+            val actual = ordenTrabajoDao.obtenerOrdenPorId(ordenId)
+                ?: throw IllegalArgumentException("Orden $ordenId no encontrada")
+            val transformada = accion.ejecutar(actual)
+            ordenTrabajoDao.insertarOrden(transformada)
+            try {
+                apiService.actualizarOrden(ordenId, transformada)
+            } catch (_: Exception) {
+            }
+            transformada
+        }
+    }
+
+    suspend fun actualizarPerfilUsuario(usuario: Usuario): Result<Usuario> {
+        val normalizado = usuario.copy(
+            nombre = usuario.nombre.trim(),
+            correo = usuario.correo.trim().lowercase()
+        )
+        return try {
+            val actualizado = apiService.actualizarUsuario(normalizado.id, normalizado)
+            admin.guardarUsuario(actualizado)
+            Result.success(actualizado)
+        } catch (e: Exception) {
+            admin.guardarUsuario(normalizado)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recuperarContrasena(correo: String, nuevaPassword: String): Result<Usuario> {
+        val correoNorm = correo.trim().lowercase()
+        if (correoNorm.isBlank() || nuevaPassword.length < 4) {
+            return Result.failure(IllegalArgumentException("Correo o contraseña inválida (mín. 4 caracteres)"))
+        }
+        sincronizarUsuariosDesdeApi()
+        val existente = usuarioDao.obtenerPorEmail(correoNorm)
+            ?: return Result.failure(NoSuchElementException("No existe un usuario con ese correo"))
+        return actualizarPerfilUsuario(existente.copy(password = nuevaPassword))
     }
 }

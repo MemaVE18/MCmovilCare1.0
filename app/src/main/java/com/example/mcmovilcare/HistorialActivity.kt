@@ -15,14 +15,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,56 +29,78 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import androidx.room.Room
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.example.mcmovilcare.data.local.AppDatabase
 import com.example.mcmovilcare.model.OrdenTrabajo
 import com.example.mcmovilcare.model.Rol
 import com.example.mcmovilcare.model.Usuario
+import com.example.mcmovilcare.repository.AppRepository
+import com.example.mcmovilcare.ui.components.IndicadoresCard
+import com.example.mcmovilcare.ui.components.PerfilDialog
 import com.example.mcmovilcare.ui.theme.MCMovilCareTheme
 import com.example.mcmovilcare.util.NotificacionHelper
+import com.example.mcmovilcare.viewmodel.IndicadoresUiState
+import com.example.mcmovilcare.viewmodel.IndicadoresViewModel
+import com.example.mcmovilcare.viewmodel.OrdenTrabajoViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.util.Locale
-import java.util.UUID
 
 class HistorialActivity : ComponentActivity() {
+
+    private lateinit var repository: AppRepository
+    private lateinit var viewModel: OrdenTrabajoViewModel
+    private lateinit var indicadoresViewModel: IndicadoresViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         val rolActual = intent.getStringExtra("EXTRA_ROL") ?: "TECNICO"
-
-        val database = Room.databaseBuilder(
-            applicationContext,
-            AppDatabase::class.java,
-            "mcmovilcare_db"
+        val database = AppDatabase.getInstance(applicationContext)
+        repository = AppRepository(
+            database.usuarioDao(),
+            database.equipoDao(),
+            database.ordenTrabajoDao()
         )
-            .enableMultiInstanceInvalidation()
-            .fallbackToDestructiveMigration()
-            .build()
+
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = OrdenTrabajoViewModel(repository) as T
+
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T = OrdenTrabajoViewModel(repository) as T
+        }
+        viewModel = ViewModelProvider(this, factory)[OrdenTrabajoViewModel::class.java]
+        indicadoresViewModel = ViewModelProvider(this)[IndicadoresViewModel::class.java]
 
         lifecycleScope.launch(Dispatchers.IO) {
-            val ordenesActuales = database.ordenTrabajoDao().obtenerOrdenes().first()
+            val ordenesActuales = repository.obtenerOrdenes.first()
             if (ordenesActuales.isEmpty()) {
                 val mockOrdenes = listOf(
                     OrdenTrabajo("1", "Samsung Galaxy S22", "SN123", "En diagnostico", null, null, false, "10-10-2026"),
                     OrdenTrabajo("2", "MacBook Pro M1", "SN456", "Pend. autorizacion", "Pantalla rota", 150000.0, true, "12-10-2026"),
                     OrdenTrabajo("3", "iPhone 13", "SN789", "Listo", "Cambio de bateria", 45000.0, false, "15-10-2026")
                 )
-                mockOrdenes.forEach { database.ordenTrabajoDao().insertarOrden(it) }
+                mockOrdenes.forEach { repository.guardarOrden(it) }
             }
         }
+        viewModel.cargarEquiposDesdeApi()
+        indicadoresViewModel.cargarIndicadores()
+
+        val prefs = getSharedPreferences("MisPreferenciasApp", Context.MODE_PRIVATE)
+        val userId = prefs.getString("userId", "") ?: ""
+        val userEmail = prefs.getString("userEmail", "usuario@duoc.cl") ?: "usuario@duoc.cl"
 
         val ejecutarCierreSesion: () -> Unit = {
-            val sharedPreferences = getSharedPreferences("MisPreferenciasApp", Context.MODE_PRIVATE)
-            sharedPreferences.edit().clear().apply()
-
+            prefs.edit().clear().apply()
             val intent = Intent(this@HistorialActivity, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
@@ -89,56 +110,46 @@ class HistorialActivity : ComponentActivity() {
 
         setContent {
             MCMovilCareTheme {
-                val listaOrdenes by database.ordenTrabajoDao().obtenerOrdenes().collectAsState(initial = emptyList())
-                val listaUsuarios by database.usuarioDao().obtenerTodosLosUsuarios().collectAsState(initial = emptyList())
+                val listaOrdenes by repository.obtenerOrdenes.collectAsState(initial = emptyList())
+                val listaUsuarios by repository.obtenerUsuarios.collectAsState(initial = emptyList())
+                val indState by indicadoresViewModel.uiState.collectAsState()
+                var nombreMostrado by remember { mutableStateOf(prefs.getString("userNombre", rolActual) ?: rolActual) }
+                var mostrarPerfil by remember { mutableStateOf(false) }
 
-                if (rolActual == "ADMIN") {
-                    PanelAdminScreen(
-                        ordenes = listaOrdenes,
-                        usuarios = listaUsuarios,
-                        onCrearUsuario = { nombre, correo, pass, rol ->
-                            lifecycleScope.launch(Dispatchers.IO) {
-                                val nuevo = Usuario(
-                                    id = UUID.randomUUID().toString().take(5),
-                                    nombre = nombre,
-                                    correo = correo.lowercase().trim(),
-                                    rol = rol,
-                                    password = pass.ifBlank { "1234" }
-                                )
-                                try {
-                                    val creadoApi = RetrofitClient.apiService.crearUsuario(nuevo)
-                                    database.usuarioDao().insertarUsuario(creadoApi)
-                                } catch (_: Exception) {
-                                    database.usuarioDao().insertarUsuario(nuevo)
-                                }
-                                withContext(Dispatchers.Main) {
+                when (rolActual) {
+                    "ADMIN" -> {
+                        PanelAdminScreen(
+                            ordenes = listaOrdenes,
+                            usuarios = listaUsuarios,
+                            onCrearUsuario = { nombre, correo, pass, rol ->
+                                viewModel.crearUsuario(nombre, correo, pass, rol) {
                                     Toast.makeText(this@HistorialActivity, "Usuario guardado con éxito", Toast.LENGTH_SHORT).show()
                                 }
-                            }
-                        },
-                        onCerrarSesion = ejecutarCierreSesion
-                    )
-                } else {
-                    PanelTecnicoScreen(
-                        ordenes = listaOrdenes,
-                        onActualizarOrden = { ordenId, estado, diag, monto, requiereAut, evidencia ->
-                            lifecycleScope.launch(Dispatchers.IO) {
-                                database.ordenTrabajoDao().actualizarOrdenTecnico(
-                                    ordenId = ordenId,
-                                    nuevoEstado = estado,
-                                    nuevoDiagnostico = diag,
-                                    nuevoMonto = monto,
-                                    requiereAut = requiereAut,
-                                    nuevaEvidencia = evidencia
-                                )
-                                try {
-                                    val ordenActualizada = database.ordenTrabajoDao().obtenerOrdenPorId(ordenId)
-                                    if (ordenActualizada != null) {
-                                        RetrofitClient.apiService.actualizarOrden(ordenId, ordenActualizada)
-                                    }
-                                } catch (_: Exception) {
+                            },
+                            onCerrarSesion = ejecutarCierreSesion,
+                            onAbrirPerfil = { mostrarPerfil = true }
+                        )
+                    }
+                    "SUPERVISOR" -> {
+                        PanelSupervisorScreen(
+                            ordenes = listaOrdenes,
+                            indicadoresState = indState,
+                            onRecargarIndicadores = { indicadoresViewModel.cargarIndicadores() },
+                            onAuditarOrden = { ordenId, garantia, nota ->
+                                viewModel.auditarGarantiaOrden(ordenId, garantia, nota) { ok ->
+                                    val msg = if (ok) "Auditoría registrada en Orden #$ordenId" else "No se pudo auditar"
+                                    Toast.makeText(this@HistorialActivity, msg, Toast.LENGTH_SHORT).show()
                                 }
-                                withContext(Dispatchers.Main) {
+                            },
+                            onAbrirPerfil = { mostrarPerfil = true },
+                            onCerrarSesion = ejecutarCierreSesion
+                        )
+                    }
+                    else -> {
+                        PanelTecnicoScreen(
+                            ordenes = listaOrdenes,
+                            onActualizarOrden = { ordenId, estado, diag, monto, requiereAut, evidencia ->
+                                viewModel.actualizarOrdenTecnico(ordenId, estado, diag, monto, requiereAut, evidencia) {
                                     NotificacionHelper.enviarNotificacion(
                                         this@HistorialActivity,
                                         "Orden #$ordenId Actualizada",
@@ -146,12 +157,32 @@ class HistorialActivity : ComponentActivity() {
                                     )
                                     Toast.makeText(this@HistorialActivity, "Orden #$ordenId actualizada", Toast.LENGTH_SHORT).show()
                                 }
+                            },
+                            onAbrirEscaner = {
+                                startActivity(Intent(this@HistorialActivity, NuevoEquipoActivity::class.java))
+                            },
+                            onCerrarSesion = ejecutarCierreSesion,
+                            indicadoresState = indState,
+                            onRecargarIndicadores = { indicadoresViewModel.cargarIndicadores() },
+                            onAbrirPerfil = { mostrarPerfil = true }
+                        )
+                    }
+                }
+
+                if (mostrarPerfil) {
+                    PerfilDialog(
+                        nombreActual = nombreMostrado,
+                        correoActual = userEmail,
+                        rolActual = rolActual,
+                        onDismiss = { mostrarPerfil = false },
+                        onGuardar = { nuevoNombre, nuevaPass ->
+                            viewModel.actualizarPerfilActual(userId, nuevoNombre, nuevaPass) {
+                                nombreMostrado = nuevoNombre
+                                prefs.edit().putString("userNombre", nuevoNombre).apply()
+                                mostrarPerfil = false
+                                Toast.makeText(this@HistorialActivity, "Perfil actualizado", Toast.LENGTH_SHORT).show()
                             }
-                        },
-                        onAbrirEscaner = {
-                            startActivity(Intent(this@HistorialActivity, NuevoEquipoActivity::class.java))
-                        },
-                        onCerrarSesion = ejecutarCierreSesion
+                        }
                     )
                 }
             }
@@ -161,11 +192,151 @@ class HistorialActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun PanelSupervisorScreen(
+    ordenes: List<OrdenTrabajo>,
+    indicadoresState: IndicadoresUiState,
+    onRecargarIndicadores: () -> Unit,
+    onAuditarOrden: (String, String, String) -> Unit,
+    onAbrirPerfil: () -> Unit,
+    onCerrarSesion: () -> Unit
+) {
+    var ordenAuditar by remember { mutableStateOf<OrdenTrabajo?>(null) }
+    val ordenesListas = remember(ordenes) { ordenes.count { it.estado == "Listo" || it.estado == "Aprobado" } }
+    val ordenesPendientes = remember(ordenes) { ordenes.count { it.estado == "Pend. autorizacion" || it.estado == "En diagnostico" } }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Panel Supervisor", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        Text("Auditoría de calidad y garantías", style = MaterialTheme.typography.labelMedium)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onAbrirPerfil) {
+                        Icon(Icons.Default.Person, contentDescription = "Mi Perfil")
+                    }
+                    TextButton(onClick = onCerrarSesion) {
+                        Text("Cerrar Sesión", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
+        }
+    ) { paddingValues ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            item {
+                IndicadoresCard(state = indicadoresState, onRecargar = onRecargarIndicadores)
+            }
+
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text("Listas / Aprobadas", style = MaterialTheme.typography.labelMedium)
+                            Text("$ordenesListas", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFF2E7D32))
+                        }
+                    }
+                    Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text("En Proceso", style = MaterialTheme.typography.labelMedium)
+                            Text("$ordenesPendientes", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFFE65100))
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text("Órdenes para Auditoría (${ordenes.size})", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            }
+
+            items(ordenes) { orden ->
+                Card(
+                    onClick = { ordenAuditar = orden },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Orden #${orden.id} • ${orden.equipoModelo}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        Text("Estado: ${orden.estado}", style = MaterialTheme.typography.bodySmall)
+                        Text("Garantía: ${orden.garantia ?: "Sin garantía"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Text("Toca para auditar garantía", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    ordenAuditar?.let { orden ->
+        var garantiaInput by remember { mutableStateOf(orden.garantia ?: "Garantía 90 días vigente") }
+        var notaInput by remember { mutableStateOf("") }
+        var errorNota by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { ordenAuditar = null },
+            title = { Text("Auditar Orden #${orden.id}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = garantiaInput,
+                        onValueChange = { garantiaInput = it },
+                        label = { Text("Condición de garantía") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedTextField(
+                        value = notaInput,
+                        onValueChange = {
+                            notaInput = it
+                            errorNota = if (it.isBlank()) "Ingresa observación de auditoría" else null
+                        },
+                        label = { Text("Observación de calidad") },
+                        isError = errorNota != null,
+                        supportingText = errorNota?.let { { Text(it) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (notaInput.isBlank()) {
+                        errorNota = "Ingresa observación de auditoría"
+                    } else {
+                        onAuditarOrden(orden.id, garantiaInput, notaInput)
+                        ordenAuditar = null
+                    }
+                }) {
+                    Text("Guardar Auditoría")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { ordenAuditar = null }) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun PanelTecnicoScreen(
     ordenes: List<OrdenTrabajo>,
     onActualizarOrden: (String, String, String, Double?, Boolean, String) -> Unit,
     onAbrirEscaner: () -> Unit,
-    onCerrarSesion: () -> Unit
+    onCerrarSesion: () -> Unit,
+    indicadoresState: IndicadoresUiState? = null,
+    onRecargarIndicadores: () -> Unit = {},
+    onAbrirPerfil: (() -> Unit)? = null
 ) {
     var ordenSeleccionada by remember { mutableStateOf<OrdenTrabajo?>(null) }
     val formatoMoneda = remember { NumberFormat.getCurrencyInstance(Locale("es", "CL")) }
@@ -187,6 +358,11 @@ fun PanelTecnicoScreen(
                     }
                 },
                 actions = {
+                    if (onAbrirPerfil != null) {
+                        IconButton(onClick = onAbrirPerfil) {
+                            Icon(Icons.Default.Person, contentDescription = "Mi Perfil")
+                        }
+                    }
                     TextButton(onClick = onCerrarSesion) {
                         Text("Cerrar Sesión", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                     }
@@ -205,6 +381,12 @@ fun PanelTecnicoScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
+            if (indicadoresState != null) {
+                item {
+                    IndicadoresCard(state = indicadoresState, onRecargar = onRecargarIndicadores)
+                }
+            }
+
             item {
                 Button(
                     onClick = onAbrirEscaner,
@@ -421,12 +603,15 @@ fun PanelAdminScreen(
     ordenes: List<OrdenTrabajo>,
     usuarios: List<Usuario>,
     onCrearUsuario: (String, String, String, Rol) -> Unit,
-    onCerrarSesion: () -> Unit
+    onCerrarSesion: () -> Unit,
+    onAbrirPerfil: (() -> Unit)? = null
 ) {
     var nombre by remember { mutableStateOf("") }
     var correo by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var rolSeleccionado by remember { mutableStateOf(Rol.TECNICO) }
+    var errorNombre by remember { mutableStateOf<String?>(null) }
+    var errorCorreo by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -445,6 +630,11 @@ fun PanelAdminScreen(
                     }
                 },
                 actions = {
+                    if (onAbrirPerfil != null) {
+                        IconButton(onClick = onAbrirPerfil) {
+                            Icon(Icons.Default.Person, contentDescription = "Mi Perfil")
+                        }
+                    }
                     TextButton(onClick = onCerrarSesion) {
                         Text("Cerrar Sesión", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                     }
@@ -482,9 +672,17 @@ fun PanelAdminScreen(
 
                         OutlinedTextField(
                             value = nombre,
-                            onValueChange = { nombre = it },
+                            onValueChange = {
+                                nombre = it
+                                errorNombre = if (it.isBlank()) "El nombre es requerido" else null
+                            },
                             label = { Text("Nombre") },
                             leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                            trailingIcon = {
+                                if (errorNombre != null) Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            isError = errorNombre != null,
+                            supportingText = errorNombre?.let { { Text(it) } },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             singleLine = true
@@ -492,9 +690,17 @@ fun PanelAdminScreen(
 
                         OutlinedTextField(
                             value = correo,
-                            onValueChange = { correo = it },
+                            onValueChange = {
+                                correo = it
+                                errorCorreo = if (it.isBlank()) "El correo es requerido" else null
+                            },
                             label = { Text("Correo (ej: tecnico2@duoc.cl)") },
                             leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                            trailingIcon = {
+                                if (errorCorreo != null) Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            isError = errorCorreo != null,
+                            supportingText = errorCorreo?.let { { Text(it) } },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             singleLine = true
@@ -519,13 +725,13 @@ fun PanelAdminScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Rol.values().forEach { rol ->
                                 FilterChip(
                                     selected = (rolSeleccionado == rol),
                                     onClick = { rolSeleccionado = rol },
-                                    label = { Text(rol.name, fontWeight = FontWeight.SemiBold) },
+                                    label = { Text(rol.name.take(6), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp)
                                 )
@@ -534,7 +740,9 @@ fun PanelAdminScreen(
 
                         Button(
                             onClick = {
-                                if (nombre.isNotBlank() && correo.isNotBlank()) {
+                                errorNombre = if (nombre.isBlank()) "El nombre es requerido" else null
+                                errorCorreo = if (correo.isBlank()) "El correo es requerido" else null
+                                if (errorNombre == null && errorCorreo == null) {
                                     onCrearUsuario(nombre, correo, password, rolSeleccionado)
                                     nombre = ""
                                     correo = ""

@@ -39,8 +39,11 @@ class PersistenciaYUtilTest {
             override suspend fun obtenerOrdenes(): List<OrdenTrabajo> = emptyList()
             override suspend fun crearOrden(orden: OrdenTrabajo): OrdenTrabajo = orden
             override suspend fun actualizarOrden(id: String, orden: OrdenTrabajo): OrdenTrabajo = orden
+            override suspend fun eliminarOrden(id: String) {}
             override suspend fun obtenerUsuarios(): List<Usuario> = emptyList()
             override suspend fun crearUsuario(usuario: Usuario): Usuario = usuario
+            override suspend fun actualizarUsuario(id: String, usuario: Usuario): Usuario = usuario
+            override suspend fun eliminarUsuario(id: String) {}
         })
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -94,7 +97,7 @@ class PersistenciaYUtilTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             NotificacionHelper.enviarNotificacion(context, "Test", "Mensaje de prueba")
-            PdfGenerator().generarPdfOrden(context, "Orden #1 Test")
+            PdfGenerator().generarPdfOrden(context, "Orden #1 Test", "1")
         }
         val archivosPdf = (context.cacheDir.listFiles()?.toList().orEmpty() +
                 context.filesDir.listFiles()?.toList().orEmpty() +

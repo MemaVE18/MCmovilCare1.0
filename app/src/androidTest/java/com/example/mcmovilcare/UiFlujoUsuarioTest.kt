@@ -14,6 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import com.example.mcmovilcare.model.OrdenTrabajo
 import com.example.mcmovilcare.model.Rol
 import com.example.mcmovilcare.model.Usuario
@@ -43,8 +44,11 @@ class UiFlujoUsuarioTest {
             override suspend fun obtenerOrdenes(): List<OrdenTrabajo> = emptyList()
             override suspend fun crearOrden(orden: OrdenTrabajo): OrdenTrabajo = orden
             override suspend fun actualizarOrden(id: String, orden: OrdenTrabajo): OrdenTrabajo = orden
+            override suspend fun eliminarOrden(id: String) {}
             override suspend fun obtenerUsuarios(): List<Usuario> = emptyList()
             override suspend fun crearUsuario(usuario: Usuario): Usuario = usuario
+            override suspend fun actualizarUsuario(id: String, usuario: Usuario): Usuario = usuario
+            override suspend fun eliminarUsuario(id: String) {}
         })
     }
 
@@ -105,6 +109,7 @@ class UiFlujoUsuarioTest {
         composeRule.onNodeWithText("Código / Serie del Equipo").performTextInput("SN999")
         composeRule.onNodeWithText("Marca del Equipo (Ej: Samsung)").performTextInput("Lenovo")
         composeRule.onNodeWithText("Modelo (Ej: Galaxy S22)").performTextInput("ThinkPad")
+        Espresso.closeSoftKeyboard()
 
         composeRule.onNodeWithText("Guardar Equipo").assertIsEnabled().performClick()
 
@@ -139,7 +144,8 @@ class UiFlujoUsuarioTest {
         composeRule.onNodeWithText("Nombre").performTextInput("Juan Perez")
         composeRule.onNodeWithText("Correo (ej: tecnico2@duoc.cl)").performTextInput("juan@duoc.cl")
         composeRule.onNodeWithText("Contraseña").performTextInput("clave123")
-        composeRule.onNodeWithText("CLIENTE").performClick()
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("CLIENT", substring = true).performClick()
         composeRule.onNodeWithText("Guardar Usuario en BD").performClick()
 
         assertEquals("Juan Perez", nombreCreado)
@@ -200,6 +206,7 @@ class UiFlujoUsuarioTest {
             }
         }
         composeRule.onNodeWithText("Código de equipo / Serie").performTextInput("QR-777")
+        Espresso.closeSoftKeyboard()
         composeRule.onNodeWithText("Confirmar Código").performClick()
         assertEquals("QR-777", codigo)
     }
@@ -308,6 +315,7 @@ class UiFlujoUsuarioTest {
         composeRule.onNodeWithText("Gestionar Samsung Galaxy S22").assertExists()
         composeRule.onNodeWithText("Falla de carga").performTextClearance()
         composeRule.onNodeWithText("Diagnóstico técnico").performTextInput("Placa reparada OK")
+        Espresso.closeSoftKeyboard()
         composeRule.onNodeWithText("Cotizar").performClick()
         composeRule.onNodeWithText("Guardar Cambios").performClick()
 
@@ -358,6 +366,7 @@ class UiFlujoUsuarioTest {
         }
 
         composeRule.onNodeWithText("Código / Serie del Equipo").performTextInput("8806094937121")
+        Espresso.closeSoftKeyboard()
         composeRule.onNodeWithText("Guardar Equipo").assertIsEnabled().performClick()
 
         assertEquals("8806094937121", serieGuardada)

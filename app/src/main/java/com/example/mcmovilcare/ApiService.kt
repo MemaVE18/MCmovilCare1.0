@@ -5,6 +5,7 @@ import com.example.mcmovilcare.model.Usuario
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -20,15 +21,24 @@ interface ApiService {
     @PUT("ordenes/{id}")
     suspend fun actualizarOrden(@Path("id") id: String, @Body orden: OrdenTrabajo): OrdenTrabajo
 
+    @DELETE("ordenes/{id}")
+    suspend fun eliminarOrden(@Path("id") id: String)
+
     @GET("usuarios")
     suspend fun obtenerUsuarios(): List<Usuario>
 
     @POST("usuarios")
     suspend fun crearUsuario(@Body usuario: Usuario): Usuario
+
+    @PUT("usuarios/{id}")
+    suspend fun actualizarUsuario(@Path("id") id: String, @Body usuario: Usuario): Usuario
+
+    @DELETE("usuarios/{id}")
+    suspend fun eliminarUsuario(@Path("id") id: String)
 }
 
 object RetrofitClient {
-    private const val BASE_URL = "https://6af9d9cf6d8b86fb22d74b96.mockapi.io/"
+    private const val BASE_URL = "http://10.0.2.2:8000/"
 
     @Volatile
     private var overrideService: ApiService? = null

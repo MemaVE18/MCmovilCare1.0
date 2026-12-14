@@ -1,5 +1,6 @@
 package com.example.mcmovilcare
 
+import android.content.Context
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -15,10 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import androidx.room.Room
 import com.example.mcmovilcare.data.local.AppDatabase
 import com.example.mcmovilcare.model.Equipo
 import com.example.mcmovilcare.model.OrdenTrabajo
+import com.example.mcmovilcare.repository.AppRepository
 import com.example.mcmovilcare.ui.screens.NuevoEquipoScreen
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -26,6 +27,9 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 class NuevoEquipoActivity : ComponentActivity() {
@@ -33,14 +37,14 @@ class NuevoEquipoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val database = Room.databaseBuilder(
-            applicationContext,
-            AppDatabase::class.java,
-            "mcmovilcare_db"
+        val database = AppDatabase.getInstance(applicationContext)
+        val repository = AppRepository(
+            database.usuarioDao(),
+            database.equipoDao(),
+            database.ordenTrabajoDao()
         )
-            .enableMultiInstanceInvalidation()
-            .fallbackToDestructiveMigration()
-            .build()
+        val prefs = getSharedPreferences("MisPreferenciasApp", Context.MODE_PRIVATE)
+        val clienteIdActual = prefs.getString("userId", "cliente_1") ?: "cliente_1"
 
         setContent {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -55,40 +59,34 @@ class NuevoEquipoActivity : ComponentActivity() {
                 Box(modifier = Modifier.weight(1f)) {
                     NuevoEquipoScreen(
                         onAbrirEscaner = { onCodigoLeido ->
-                            abrirEscanerQR { codigo ->
-                                onCodigoLeido(codigo)
-                            }
+                            abrirEscanerQR { codigo -> onCodigoLeido(codigo) }
                         },
                         onGuardarEquipo = { codigoSerie, marcaNombre, modelo ->
                             lifecycleScope.launch(Dispatchers.IO) {
                                 val nuevoId = UUID.randomUUID().toString().take(5)
+                                val fechaHoy = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(Date())
 
                                 val nuevoEquipo = Equipo(
                                     id = nuevoId,
-                                    clienteId = "cliente_1",
-                                    marca = marcaNombre,
-                                    modelo = modelo,
-                                    numeroSerie = codigoSerie,
+                                    clienteId = clienteIdActual,
+                                    marca = marcaNombre.trim(),
+                                    modelo = modelo.trim(),
+                                    numeroSerie = codigoSerie.trim(),
                                     accesorios = "Cargador y bolso"
                                 )
-                                database.equipoDao().insertarEquipo(nuevoEquipo)
+                                repository.guardarEquipo(nuevoEquipo)
 
                                 val nuevaOrden = OrdenTrabajo(
                                     id = nuevoId,
                                     equipoModelo = "$marcaNombre $modelo".trim(),
-                                    numeroSerie = codigoSerie,
+                                    numeroSerie = codigoSerie.trim(),
                                     estado = "Solicitud ingresada",
                                     diagnostico = "Pendiente de revision por tecnico",
                                     cotizacionMonto = null,
                                     requiereAutorizacion = false,
-                                    fechaIngreso = "22-10-2026"
+                                    fechaIngreso = fechaHoy
                                 )
-                                try {
-                                    val ordenApi = RetrofitClient.apiService.crearOrden(nuevaOrden)
-                                    database.ordenTrabajoDao().insertarOrden(ordenApi)
-                                } catch (_: Exception) {
-                                    database.ordenTrabajoDao().insertarOrden(nuevaOrden)
-                                }
+                                repository.registrarOrden(nuevaOrden)
 
                                 withContext(Dispatchers.Main) {
                                     Toast.makeText(

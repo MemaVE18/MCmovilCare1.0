@@ -11,10 +11,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -29,12 +40,16 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import androidx.room.Room
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.example.mcmovilcare.data.local.AppDatabase
 import com.example.mcmovilcare.model.Rol
 import com.example.mcmovilcare.model.Usuario
+import com.example.mcmovilcare.repository.AppRepository
 import com.example.mcmovilcare.ui.theme.MCMovilCareTheme
+import com.example.mcmovilcare.viewmodel.AuthViewModel
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.Dispatchers
@@ -42,19 +57,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+private enum class AuthModo { LOGIN, REGISTRO, RECUPERAR }
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var db: AppDatabase
-    private var isLoading by mutableStateOf(false)
+    private lateinit var repository: AppRepository
+    private lateinit var authViewModel: AuthViewModel
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (!isGranted) {
-                Toast.makeText(
-                    this,
-                    "Las notificaciones están deshabilitadas",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Las notificaciones están deshabilitadas", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -69,24 +83,35 @@ class MainActivity : ComponentActivity() {
         }
 
         enableEdgeToEdge()
-
         verificarYPedirPermisoNotificaciones()
 
-        db = Room.databaseBuilder(
-            applicationContext,
-            AppDatabase::class.java,
-            "mcmovilcare_db"
-        )
-            .fallbackToDestructiveMigration()
-            .build()
+        db = AppDatabase.getInstance(applicationContext)
+        repository = AppRepository(db.usuarioDao(), db.equipoDao(), db.ordenTrabajoDao())
 
-        mostrarPantallaLogin()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = AuthViewModel(repository) as T
+
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T = AuthViewModel(repository) as T
+        }
+        authViewModel = ViewModelProvider(this, factory)[AuthViewModel::class.java]
+
+        mostrarPantallaAuth()
     }
 
-    private fun mostrarPantallaLogin() {
+    private fun mostrarPantallaAuth() {
         setContent {
             MCMovilCareTheme {
                 val isDark = isSystemInDarkTheme()
+                val uiState by authViewModel.uiState.collectAsState()
+
+                LaunchedEffect(uiState.usuarioAutenticado) {
+                    uiState.usuarioAutenticado?.let { usuario ->
+                        guardarSesionYRedirigir(usuario)
+                    }
+                }
+
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (isDark) {
                         Image(
@@ -105,8 +130,16 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = if (isDark) Color.Transparent else MaterialTheme.colorScheme.background
                     ) {
-                        LoginScreenContent(
-                            onLoginClick = { email, pass -> procesarLogin(email, pass) },
+                        AuthScreenContent(
+                            uiState = uiState,
+                            onNombreChanged = authViewModel::onNombreChanged,
+                            onCorreoChanged = authViewModel::onCorreoChanged,
+                            onPasswordChanged = authViewModel::onPasswordChanged,
+                            onNuevaPasswordChanged = authViewModel::onNuevaPasswordChanged,
+                            onCambiarModo = { authViewModel.limpiarMensajes() },
+                            onLoginClick = authViewModel::iniciarSesion,
+                            onRegistroClick = authViewModel::registrarCliente,
+                            onRecuperarClick = authViewModel::recuperarContrasena,
                             onGoogleLoginClick = { iniciarLoginConGoogle() }
                         )
                     }
@@ -116,77 +149,202 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun LoginScreenContent(
-        onLoginClick: (String, String) -> Unit,
+    private fun AuthScreenContent(
+        uiState: com.example.mcmovilcare.viewmodel.AuthUiState,
+        onNombreChanged: (String) -> Unit,
+        onCorreoChanged: (String) -> Unit,
+        onPasswordChanged: (String) -> Unit,
+        onNuevaPasswordChanged: (String) -> Unit,
+        onCambiarModo: () -> Unit,
+        onLoginClick: () -> Unit,
+        onRegistroClick: () -> Unit,
+        onRecuperarClick: () -> Unit,
         onGoogleLoginClick: () -> Unit
     ) {
-        var email by remember { mutableStateOf("") }
-        var password by remember { mutableStateOf("") }
+        var modo by remember { mutableStateOf(AuthModo.LOGIN) }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = "MCMovilCare",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            AnimatedContent(targetState = modo, label = "TituloModoAuth") { target ->
+                Text(
+                    text = when (target) {
+                        AuthModo.LOGIN -> "Inicia sesión en tu cuenta"
+                        AuthModo.REGISTRO -> "Crear cuenta de Cliente"
+                        AuthModo.RECUPERAR -> "Restablecer contraseña"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            AnimatedVisibility(visible = modo == AuthModo.REGISTRO) {
+                Column {
+                    OutlinedTextField(
+                        value = uiState.nombre,
+                        onValueChange = onNombreChanged,
+                        label = { Text("Nombre completo") },
+                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                        trailingIcon = {
+                            if (uiState.errorNombre != null) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        isError = uiState.errorNombre != null,
+                        supportingText = uiState.errorNombre?.let { { Text(it) } },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+            }
 
             OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
+                value = uiState.correo,
+                onValueChange = onCorreoChanged,
                 label = { Text("Correo Electrónico") },
+                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                trailingIcon = {
+                    if (uiState.errorCorreo != null) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    }
+                },
+                isError = uiState.errorCorreo != null,
+                supportingText = uiState.errorCorreo?.let { { Text(it) } },
                 singleLine = true,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Contraseña") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (modo == AuthModo.RECUPERAR) {
+                OutlinedTextField(
+                    value = uiState.nuevaPassword,
+                    onValueChange = onNuevaPasswordChanged,
+                    label = { Text("Nueva contraseña") },
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        if (uiState.errorPassword != null) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    isError = uiState.errorPassword != null,
+                    supportingText = uiState.errorPassword?.let { { Text(it) } },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                OutlinedTextField(
+                    value = uiState.password,
+                    onValueChange = onPasswordChanged,
+                    label = { Text("Contraseña") },
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        if (uiState.errorPassword != null) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    isError = uiState.errorPassword != null,
+                    supportingText = uiState.errorPassword?.let { { Text(it) } },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            AnimatedVisibility(visible = uiState.errorGeneral != null) {
+                Text(
+                    text = uiState.errorGeneral.orEmpty(),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
 
-            if (isLoading) {
+            AnimatedVisibility(visible = uiState.mensajeExito != null) {
+                Text(
+                    text = uiState.mensajeExito.orEmpty(),
+                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            if (uiState.isLoading) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             } else {
                 Button(
                     onClick = {
-                        if (email.trim().isEmpty() || password.isEmpty()) {
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Ingresa un correo válido",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            isLoading = true
-                            onLoginClick(email.trim().lowercase(), password)
+                        when (modo) {
+                            AuthModo.LOGIN -> onLoginClick()
+                            AuthModo.REGISTRO -> onRegistroClick()
+                            AuthModo.RECUPERAR -> onRecuperarClick()
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
                 ) {
-                    Text("Ingresar")
+                    Text(
+                        when (modo) {
+                            AuthModo.LOGIN -> "Ingresar"
+                            AuthModo.REGISTRO -> "Registrarme"
+                            AuthModo.RECUPERAR -> "Actualizar contraseña"
+                        }
+                    )
+                }
+
+                if (modo == AuthModo.LOGIN) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onGoogleLoginClick,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("Continuar con Google")
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedButton(
-                    onClick = onGoogleLoginClick,
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Continuar con Google")
+                    TextButton(onClick = {
+                        onCambiarModo()
+                        modo = if (modo == AuthModo.REGISTRO) AuthModo.LOGIN else AuthModo.REGISTRO
+                    }) {
+                        Text(if (modo == AuthModo.REGISTRO) "Ya tengo cuenta" else "Crear cuenta")
+                    }
+
+                    TextButton(onClick = {
+                        onCambiarModo()
+                        modo = if (modo == AuthModo.RECUPERAR) AuthModo.LOGIN else AuthModo.RECUPERAR
+                    }) {
+                        Text(if (modo == AuthModo.RECUPERAR) "Volver al login" else "¿Olvidaste tu clave?")
+                    }
                 }
             }
         }
@@ -206,10 +364,7 @@ class MainActivity : ComponentActivity() {
         val credentialManager = CredentialManager.create(this)
         lifecycleScope.launch {
             try {
-                val result = credentialManager.getCredential(
-                    request = request,
-                    context = this@MainActivity
-                )
+                val result = credentialManager.getCredential(request = request, context = this@MainActivity)
                 val credential = result.credential
                 if (credential is CustomCredential &&
                     credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -220,11 +375,7 @@ class MainActivity : ComponentActivity() {
                     procesarLoginGoogle(emailGoogle, nombreGoogle)
                 }
             } catch (e: GetCredentialException) {
-                Toast.makeText(
-                    this@MainActivity,
-                    "No se pudo iniciar con Google: ${e.localizedMessage}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this@MainActivity, "No se pudo iniciar con Google: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -240,9 +391,7 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) { }
 
             val existente = usuarioDao.obtenerPorEmail(emailGoogle)
-            val usuarioFinal: Usuario = if (existente != null) {
-                existente
-            } else {
+            val usuarioFinal: Usuario = existente ?: run {
                 val nuevoUsuario = Usuario(
                     id = UUID.randomUUID().toString().take(6),
                     nombre = nombreGoogle,
@@ -260,94 +409,51 @@ class MainActivity : ComponentActivity() {
             }
 
             withContext(Dispatchers.Main) {
-                redireccionarPorRol(usuarioFinal.rol.toString())
-            }
-        }
-    }
-
-    private fun procesarLogin(email: String, pass: String) {
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val usuarioDao = db.usuarioDao()
-
-                try {
-                    val usuariosApi = RetrofitClient.apiService.obtenerUsuarios()
-                    for (u in usuariosApi) {
-                        usuarioDao.insertarUsuario(u.copy(correo = u.correo.trim().lowercase()))
-                    }
-                } catch (_: Exception) {
-                    // Si falla la red, valida contra lo que ya esté guardado en Room
-                }
-
-                val usuario = usuarioDao.obtenerPorEmail(email)
-
-                withContext(Dispatchers.Main) {
-                    isLoading = false
-                    if (usuario != null && usuario.password == pass) {
-                        redireccionarPorRol(usuario.rol.toString())
-                    } else {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Correo o contraseña incorrectos",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            } catch (_: Exception) {
-                withContext(Dispatchers.Main) {
-                    isLoading = false
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Correo o contraseña incorrectos",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                guardarSesionYRedirigir(usuarioFinal)
             }
         }
     }
 
     private fun verificarYPedirPermisoNotificaciones() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
             ) {
                 requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }
 
-    private fun redireccionarPorRol(rolNombre: String) {
+    private fun guardarSesionYRedirigir(usuario: Usuario) {
         val sharedPreferences = getSharedPreferences("MisPreferenciasApp", Context.MODE_PRIVATE)
         sharedPreferences.edit().apply {
             putBoolean("isLoggedIn", true)
-            putString("rol", rolNombre.uppercase())
+            putString("userId", usuario.id)
+            putString("userNombre", usuario.nombre)
+            putString("userEmail", usuario.correo)
+            putString("rol", usuario.rol.name)
             apply()
         }
-
-        ejecutarRedireccion(rolNombre.uppercase())
+        ejecutarRedireccion(usuario.rol.name)
     }
 
     private fun ejecutarRedireccion(rolNombre: String) {
-        val intent = when (rolNombre) {
+        val rolUpper = rolNombre.uppercase()
+        val intent = when (rolUpper) {
             "ADMIN" -> {
                 Toast.makeText(this, "Bienvenido Administrador", Toast.LENGTH_SHORT).show()
-                Intent(this, HistorialActivity::class.java).apply {
-                    putExtra("EXTRA_ROL", "ADMIN")
-                }
+                Intent(this, HistorialActivity::class.java).apply { putExtra("EXTRA_ROL", "ADMIN") }
             }
             "TECNICO" -> {
                 Toast.makeText(this, "Bienvenido Técnico", Toast.LENGTH_SHORT).show()
-                Intent(this, HistorialActivity::class.java).apply {
-                    putExtra("EXTRA_ROL", rolNombre)
-                }
+                Intent(this, HistorialActivity::class.java).apply { putExtra("EXTRA_ROL", "TECNICO") }
             }
-            "CLIENTE" -> {
-                Toast.makeText(this, "Bienvenido Cliente", Toast.LENGTH_SHORT).show()
-                Intent(this, DashboardClienteActivity::class.java)
+            "SUPERVISOR" -> {
+                Toast.makeText(this, "Bienvenido Supervisor", Toast.LENGTH_SHORT).show()
+                Intent(this, HistorialActivity::class.java).apply { putExtra("EXTRA_ROL", "SUPERVISOR") }
             }
             else -> {
+                Toast.makeText(this, "Bienvenido Cliente", Toast.LENGTH_SHORT).show()
                 Intent(this, DashboardClienteActivity::class.java)
             }
         }

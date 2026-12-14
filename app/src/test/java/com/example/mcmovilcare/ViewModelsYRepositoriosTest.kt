@@ -373,6 +373,10 @@ class ViewModelsYRepositoriosTest {
             return orden
         }
 
+        override suspend fun eliminarOrden(id: String) {
+            excepcionALanzar?.let { throw it }
+        }
+
         override suspend fun obtenerUsuarios(): List<Usuario> {
             excepcionALanzar?.let { throw it }
             return usuariosRemotos
@@ -382,6 +386,15 @@ class ViewModelsYRepositoriosTest {
             excepcionALanzar?.let { throw it }
             usuariosCreados.add(usuario)
             return usuario
+        }
+
+        override suspend fun actualizarUsuario(id: String, usuario: Usuario): Usuario {
+            excepcionALanzar?.let { throw it }
+            return usuario
+        }
+
+        override suspend fun eliminarUsuario(id: String) {
+            excepcionALanzar?.let { throw it }
         }
     }
 

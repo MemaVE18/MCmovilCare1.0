@@ -3,6 +3,7 @@ package com.example.mcmovilcare
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
@@ -32,11 +34,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.CreationExtras
-import androidx.room.Room
 import com.example.mcmovilcare.data.local.AppDatabase
 import com.example.mcmovilcare.model.OrdenTrabajo
 import com.example.mcmovilcare.repository.AppRepository
+import com.example.mcmovilcare.ui.components.IndicadoresCard
+import com.example.mcmovilcare.ui.components.PerfilDialog
 import com.example.mcmovilcare.ui.theme.MCMovilCareTheme
+import com.example.mcmovilcare.viewmodel.IndicadoresUiState
+import com.example.mcmovilcare.viewmodel.IndicadoresViewModel
 import com.example.mcmovilcare.viewmodel.OrdenTrabajoViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -48,19 +53,13 @@ class DashboardClienteActivity : ComponentActivity() {
 
     private lateinit var repository: AppRepository
     private lateinit var viewModel: OrdenTrabajoViewModel
+    private lateinit var indicadoresViewModel: IndicadoresViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val database = Room.databaseBuilder(
-            applicationContext,
-            AppDatabase::class.java,
-            "mcmovilcare_db"
-        )
-            .enableMultiInstanceInvalidation()
-            .fallbackToDestructiveMigration()
-            .build()
+        val database = AppDatabase.getInstance(applicationContext)
 
         repository = AppRepository(
             database.usuarioDao(),
@@ -82,30 +81,56 @@ class DashboardClienteActivity : ComponentActivity() {
 
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return OrdenTrabajoViewModel(repository) as T
-            }
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = OrdenTrabajoViewModel(repository) as T
 
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
-                return OrdenTrabajoViewModel(repository) as T
-            }
+            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T = OrdenTrabajoViewModel(repository) as T
         }
         viewModel = ViewModelProvider(this, factory)[OrdenTrabajoViewModel::class.java]
+        indicadoresViewModel = ViewModelProvider(this)[IndicadoresViewModel::class.java]
+
         viewModel.cargarEquiposDesdeApi()
+        indicadoresViewModel.cargarIndicadores()
+
+        val prefs = getSharedPreferences("MisPreferenciasApp", Context.MODE_PRIVATE)
+        val userId = prefs.getString("userId", "") ?: ""
+        val userEmail = prefs.getString("userEmail", "cliente@duoc.cl") ?: "cliente@duoc.cl"
 
         setContent {
             MCMovilCareTheme {
                 val listaOrdenes by repository.obtenerOrdenes.collectAsState(initial = emptyList())
+                val indState by indicadoresViewModel.uiState.collectAsState()
+                var nombreMostrado by remember { mutableStateOf(prefs.getString("userNombre", "Cliente") ?: "Cliente") }
+                var mostrarPerfil by remember { mutableStateOf(false) }
 
                 DashboardClienteScreenContent(
                     ordenes = listaOrdenes,
                     onOrdenClick = { orden -> abrirDetalleOrden(orden) },
-                    onEscanearQR = {
-                        startActivity(Intent(this, NuevoEquipoActivity::class.java))
-                    },
-                    onCerrarSesion = { cerrarSesion() }
+                    onEscanearQR = { startActivity(Intent(this, NuevoEquipoActivity::class.java)) },
+                    onCerrarSesion = { cerrarSesion() },
+                    nombreUsuario = nombreMostrado,
+                    indicadoresState = indState,
+                    onRecargarIndicadores = { indicadoresViewModel.cargarIndicadores() },
+                    onAbrirPerfil = { mostrarPerfil = true }
                 )
+
+                if (mostrarPerfil) {
+                    PerfilDialog(
+                        nombreActual = nombreMostrado,
+                        correoActual = userEmail,
+                        rolActual = "CLIENTE",
+                        onDismiss = { mostrarPerfil = false },
+                        onGuardar = { nuevoNombre, nuevaPass ->
+                            viewModel.actualizarPerfilActual(userId, nuevoNombre, nuevaPass) { actualizado ->
+                                nombreMostrado = nuevoNombre
+                                prefs.edit().putString("userNombre", nuevoNombre).apply()
+                                mostrarPerfil = false
+                                val msg = if (actualizado != null) "Perfil actualizado" else "Nombre actualizado en sesión"
+                                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -154,7 +179,11 @@ fun DashboardClienteScreenContent(
     ordenes: List<OrdenTrabajo>,
     onOrdenClick: (OrdenTrabajo) -> Unit,
     onEscanearQR: () -> Unit,
-    onCerrarSesion: () -> Unit
+    onCerrarSesion: () -> Unit,
+    nombreUsuario: String = "Cliente",
+    indicadoresState: IndicadoresUiState? = null,
+    onRecargarIndicadores: () -> Unit = {},
+    onAbrirPerfil: (() -> Unit)? = null
 ) {
     val isDark = isSystemInDarkTheme()
     Box(modifier = Modifier.fillMaxSize()) {
@@ -178,7 +207,7 @@ fun DashboardClienteScreenContent(
                     title = {
                         Column {
                             Text(
-                                text = "Hola, Cliente",
+                                text = "Hola, $nombreUsuario",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
@@ -189,6 +218,11 @@ fun DashboardClienteScreenContent(
                         }
                     },
                     actions = {
+                        if (onAbrirPerfil != null) {
+                            IconButton(onClick = onAbrirPerfil) {
+                                Icon(Icons.Default.Person, contentDescription = "Mi Perfil")
+                            }
+                        }
                         Button(
                             onClick = onEscanearQR,
                             shape = RoundedCornerShape(12.dp),
@@ -215,6 +249,14 @@ fun DashboardClienteScreenContent(
                     .padding(paddingValues)
                     .padding(horizontal = 16.dp)
             ) {
+                if (indicadoresState != null) {
+                    IndicadoresCard(
+                        state = indicadoresState,
+                        onRecargar = onRecargarIndicadores,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -1,8 +1,13 @@
 package com.example.mcmovilcare
 
+import com.example.mcmovilcare.model.AccionOrden
+import com.example.mcmovilcare.model.AprobarPresupuestoAccion
+import com.example.mcmovilcare.model.AuditarGarantiaAccion
 import com.example.mcmovilcare.model.Equipo
 import com.example.mcmovilcare.model.EquipoFormUiState
+import com.example.mcmovilcare.model.FinalizarReparacionAccion
 import com.example.mcmovilcare.model.OrdenTrabajo
+import com.example.mcmovilcare.model.RechazarPresupuestoAccion
 import com.example.mcmovilcare.model.Rol
 import com.example.mcmovilcare.model.Usuario
 import com.example.mcmovilcare.util.SkuCatalogo
@@ -89,9 +94,37 @@ class ModelosYValidacionTest {
     }
 
     @Test
-    fun rol_enum_contiene_los_tres_perfiles_del_sistema() {
+    fun rol_enum_contiene_los_cuatro_perfiles_del_sistema() {
         val roles = Rol.values().toList()
-        assertEquals(3, roles.size)
-        assertTrue(roles.containsAll(listOf(Rol.CLIENTE, Rol.TECNICO, Rol.ADMIN)))
+        assertEquals(4, roles.size)
+        assertTrue(roles.containsAll(listOf(Rol.CLIENTE, Rol.TECNICO, Rol.ADMIN, Rol.SUPERVISOR)))
+    }
+
+    @Test
+    fun accionOrden_polimorfismo_transforma_estados_y_garantia() {
+        val base = OrdenTrabajo(
+            id = "99",
+            equipoModelo = "iPhone 15",
+            numeroSerie = "SN99",
+            estado = "Pend. autorizacion",
+            requiereAutorizacion = true,
+            fechaIngreso = "13-12-2026"
+        )
+
+        val acciones: List<AccionOrden> = listOf(
+            AprobarPresupuestoAccion(),
+            RechazarPresupuestoAccion(),
+            FinalizarReparacionAccion(),
+            AuditarGarantiaAccion("Garantía 180 días", "Sello OK")
+        )
+
+        assertEquals("Aprobado", acciones[0].ejecutar(base).estado)
+        assertFalse(acciones[0].ejecutar(base).requiereAutorizacion)
+        assertEquals("Rechazado", acciones[1].ejecutar(base).estado)
+        assertEquals("Listo", acciones[2].ejecutar(base).estado)
+
+        val auditada = acciones[3].ejecutar(base)
+        assertEquals("Garantía 180 días", auditada.garantia)
+        assertTrue(auditada.evidencia!!.contains("Auditoría: Sello OK"))
     }
 }

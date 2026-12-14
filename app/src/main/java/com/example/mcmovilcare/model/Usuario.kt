@@ -3,7 +3,7 @@ package com.example.mcmovilcare.model
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
-enum class Rol{ CLIENTE, TECNICO, ADMIN }
+enum class Rol { CLIENTE, TECNICO, ADMIN, SUPERVISOR }
 
 @Entity(tableName = "usuario")
 data class Usuario(

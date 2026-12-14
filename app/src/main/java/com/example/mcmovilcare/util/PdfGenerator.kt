@@ -10,7 +10,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 class PdfGenerator {
-    fun generarPdfOrden(context: Context, tituloOrden: String) {
+    fun generarPdfOrden(context: Context, tituloOrden: String, ordenId: String = "general") {
         val pdfDocument = PdfDocument()
         val paint = Paint()
         val pageInfo = PdfDocument.PageInfo.Builder(300, 600, 1).create()
@@ -20,15 +20,20 @@ class PdfGenerator {
         paint.textSize = 14f
         canvas.drawText("MCmovilCare - Comprobante", 20f, 40f, paint)
         paint.textSize = 10f
-        canvas.drawText(tituloOrden, 20f, 70f, paint)
-        canvas.drawText("Estado: Completado / Sincronizado", 20f, 90f, paint)
+        var y = 70f
+        tituloOrden.lines().forEach { linea ->
+            canvas.drawText(linea, 20f, y, paint)
+            y += 18f
+        }
+        canvas.drawText("Estado: Completado / Sincronizado", 20f, y + 10f, paint)
 
         pdfDocument.finishPage(page)
 
-        val file = File(context.getExternalFilesDir(null), "Orden_Servicio.pdf")
+        val nombreSeguro = ordenId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val file = File(context.getExternalFilesDir(null), "Orden_Servicio_$nombreSeguro.pdf")
         try {
             pdfDocument.writeTo(FileOutputStream(file))
-            Toast.makeText(context, "PDF guardado en: ${file.absolutePath}", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "PDF guardado en: ${file.name}", Toast.LENGTH_LONG).show()
         } catch (e: IOException) {
             e.printStackTrace()
             Toast.makeText(context, "Error al generar PDF: ${e.message}", Toast.LENGTH_LONG).show()

@@ -14,7 +14,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
-import androidx.room.Room
 import com.example.mcmovilcare.data.local.AppDatabase
 import com.example.mcmovilcare.repository.AppRepository
 import com.example.mcmovilcare.util.NotificacionHelper
@@ -34,14 +33,7 @@ class DetalleOrdenActivity : AppCompatActivity() {
             insets
         }
 
-        val database = Room.databaseBuilder(
-            applicationContext,
-            AppDatabase::class.java,
-            "mcmovilcare_db"
-        )
-            .enableMultiInstanceInvalidation()
-            .fallbackToDestructiveMigration()
-            .build()
+        val database = AppDatabase.getInstance(applicationContext)
 
         val repository = AppRepository(
             database.usuarioDao(),
@@ -51,14 +43,10 @@ class DetalleOrdenActivity : AppCompatActivity() {
 
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return OrdenTrabajoViewModel(repository) as T
-            }
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = OrdenTrabajoViewModel(repository) as T
 
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
-                return OrdenTrabajoViewModel(repository) as T
-            }
+            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T = OrdenTrabajoViewModel(repository) as T
         }
         val viewModel = ViewModelProvider(this, factory)[OrdenTrabajoViewModel::class.java]
 
@@ -165,10 +153,10 @@ class DetalleOrdenActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnGenerarPdf).setOnClickListener {
-            val pdfGenerator = PdfGenerator()
-            pdfGenerator.generarPdfOrden(
+            PdfGenerator().generarPdfOrden(
                 this,
-                "Orden #$id\nEquipo: $equipo\n${tvEstado.text}"
+                "Orden #$id\nEquipo: $equipo\n${tvEstado.text}",
+                id
             )
         }
 
