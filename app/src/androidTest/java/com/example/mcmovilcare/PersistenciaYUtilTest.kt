@@ -44,6 +44,10 @@ class PersistenciaYUtilTest {
             override suspend fun crearUsuario(usuario: Usuario): Usuario = usuario
             override suspend fun actualizarUsuario(id: String, usuario: Usuario): Usuario = usuario
             override suspend fun eliminarUsuario(id: String) {}
+            override suspend fun obtenerEquipos(): List<Equipo> = emptyList()
+            override suspend fun crearEquipo(equipo: Equipo): Equipo = equipo
+            override suspend fun actualizarEquipo(id: String, equipo: Equipo): Equipo = equipo
+            override suspend fun eliminarEquipo(id: String) {}
         })
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

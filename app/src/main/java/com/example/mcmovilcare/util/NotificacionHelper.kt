@@ -1,15 +1,26 @@
 package com.example.mcmovilcare.util
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 
 object NotificacionHelper {
     private const val CHANNEL_ID = "mcmovilcare_channel_silent"
 
     fun enviarNotificacion(context: Context, titulo: String, mensaje: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val tienePermiso = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!tienePermiso) return
+        }
+
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -39,6 +50,9 @@ object NotificacionHelper {
             .setAutoCancel(true)
             .build()
 
-        notificationManager.notify(System.currentTimeMillis().toInt(), notification)
+        try {
+            notificationManager.notify(System.currentTimeMillis().toInt(), notification)
+        } catch (_: SecurityException) {
+        }
     }
 }

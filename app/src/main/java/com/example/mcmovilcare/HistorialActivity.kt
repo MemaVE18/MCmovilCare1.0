@@ -280,6 +280,7 @@ fun PanelSupervisorScreen(
     ordenAuditar?.let { orden ->
         var garantiaInput by remember { mutableStateOf(orden.garantia ?: "Garantía 90 días vigente") }
         var notaInput by remember { mutableStateOf("") }
+        var errorGarantia by remember { mutableStateOf<String?>(null) }
         var errorNota by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
@@ -289,8 +290,18 @@ fun PanelSupervisorScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = garantiaInput,
-                        onValueChange = { garantiaInput = it },
+                        onValueChange = {
+                            garantiaInput = it
+                            errorGarantia = if (it.isBlank()) "La condición de garantía es obligatoria" else null
+                        },
                         label = { Text("Condición de garantía") },
+                        trailingIcon = {
+                            if (errorGarantia != null) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        isError = errorGarantia != null,
+                        supportingText = errorGarantia?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -301,6 +312,11 @@ fun PanelSupervisorScreen(
                             errorNota = if (it.isBlank()) "Ingresa observación de auditoría" else null
                         },
                         label = { Text("Observación de calidad") },
+                        trailingIcon = {
+                            if (errorNota != null) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
                         isError = errorNota != null,
                         supportingText = errorNota?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth(),
@@ -310,10 +326,10 @@ fun PanelSupervisorScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    if (notaInput.isBlank()) {
-                        errorNota = "Ingresa observación de auditoría"
-                    } else {
-                        onAuditarOrden(orden.id, garantiaInput, notaInput)
+                    errorGarantia = if (garantiaInput.isBlank()) "La condición de garantía es obligatoria" else null
+                    errorNota = if (notaInput.isBlank()) "Ingresa observación de auditoría" else null
+                    if (errorGarantia == null && errorNota == null) {
+                        onAuditarOrden(orden.id, garantiaInput.trim(), notaInput.trim())
                         ordenAuditar = null
                     }
                 }) {
@@ -518,6 +534,10 @@ fun PanelTecnicoScreen(
         var evidencia by remember { mutableStateOf(orden.evidencia ?: "Foto frontal y test de hardware OK") }
         var estadoElegido by remember { mutableStateOf(orden.estado) }
 
+        var errorDiag by remember { mutableStateOf<String?>(null) }
+        var errorMonto by remember { mutableStateOf<String?>(null) }
+        var errorEvidencia by remember { mutableStateOf<String?>(null) }
+
         AlertDialog(
             onDismissRequest = { ordenSeleccionada = null },
             title = {
@@ -530,23 +550,57 @@ fun PanelTecnicoScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = diag,
-                        onValueChange = { diag = it },
+                        onValueChange = {
+                            diag = it
+                            errorDiag = if (it.isBlank()) "Ingresa un diagnóstico técnico" else null
+                        },
                         label = { Text("Diagnóstico técnico") },
+                        trailingIcon = {
+                            if (errorDiag != null) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        isError = errorDiag != null,
+                        supportingText = errorDiag?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
                     OutlinedTextField(
                         value = montoTexto,
-                        onValueChange = { montoTexto = it },
+                        onValueChange = {
+                            montoTexto = it
+                            val num = it.toDoubleOrNull()
+                            errorMonto = when {
+                                it.isNotBlank() && (num == null || num < 0) -> "Ingresa un monto numérico válido"
+                                else -> null
+                            }
+                        },
                         label = { Text("Monto cotización ($)") },
+                        trailingIcon = {
+                            if (errorMonto != null) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        isError = errorMonto != null,
+                        supportingText = errorMonto?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
                     OutlinedTextField(
                         value = evidencia,
-                        onValueChange = { evidencia = it },
+                        onValueChange = {
+                            evidencia = it
+                            errorEvidencia = if (it.isBlank()) "La evidencia o nota es obligatoria" else null
+                        },
                         label = { Text("Evidencia / Nota fotográfica") },
+                        trailingIcon = {
+                            if (errorEvidencia != null) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        isError = errorEvidencia != null,
+                        supportingText = errorEvidencia?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -579,9 +633,25 @@ fun PanelTecnicoScreen(
                 Button(
                     onClick = {
                         val montoNum = montoTexto.toDoubleOrNull()
-                        val requiereAut = estadoElegido == "Pend. autorizacion"
-                        onActualizarOrden(orden.id, estadoElegido, diag, montoNum, requiereAut, evidencia)
-                        ordenSeleccionada = null
+                        val errD = if (estadoElegido == "Pend. autorizacion" && diag.isBlank()) {
+                            "Diagnóstico obligatorio para cotizar"
+                        } else null
+                        val errM = when {
+                            montoTexto.isNotBlank() && (montoNum == null || montoNum < 0) -> "Ingresa un monto numérico válido"
+                            estadoElegido == "Pend. autorizacion" && (montoNum == null || montoNum <= 0) -> "Ingresa un monto mayor a 0 para cotizar"
+                            else -> null
+                        }
+                        val errE = if (evidencia.isBlank()) "La evidencia o nota es obligatoria" else null
+
+                        errorDiag = errD
+                        errorMonto = errM
+                        errorEvidencia = errE
+
+                        if (errD == null && errM == null && errE == null) {
+                            val requiereAut = estadoElegido == "Pend. autorizacion"
+                            onActualizarOrden(orden.id, estadoElegido, diag.trim(), montoNum, requiereAut, evidencia.trim())
+                            ordenSeleccionada = null
+                        }
                     },
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -606,12 +676,14 @@ fun PanelAdminScreen(
     onCerrarSesion: () -> Unit,
     onAbrirPerfil: (() -> Unit)? = null
 ) {
+    val emailRegex = remember { Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$") }
     var nombre by remember { mutableStateOf("") }
     var correo by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var rolSeleccionado by remember { mutableStateOf(Rol.TECNICO) }
     var errorNombre by remember { mutableStateOf<String?>(null) }
     var errorCorreo by remember { mutableStateOf<String?>(null) }
+    var errorPassword by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -692,7 +764,11 @@ fun PanelAdminScreen(
                             value = correo,
                             onValueChange = {
                                 correo = it
-                                errorCorreo = if (it.isBlank()) "El correo es requerido" else null
+                                errorCorreo = when {
+                                    it.isBlank() -> "El correo es requerido"
+                                    !emailRegex.matches(it.trim()) -> "Formato de correo inválido"
+                                    else -> null
+                                }
                             },
                             label = { Text("Correo (ej: tecnico2@duoc.cl)") },
                             leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
@@ -708,9 +784,17 @@ fun PanelAdminScreen(
 
                         OutlinedTextField(
                             value = password,
-                            onValueChange = { password = it },
+                            onValueChange = {
+                                password = it
+                                errorPassword = if (it.length < 4) "Mínimo 4 caracteres" else null
+                            },
                             label = { Text("Contraseña") },
                             leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                            trailingIcon = {
+                                if (errorPassword != null) Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            isError = errorPassword != null,
+                            supportingText = errorPassword?.let { { Text(it) } },
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -731,7 +815,15 @@ fun PanelAdminScreen(
                                 FilterChip(
                                     selected = (rolSeleccionado == rol),
                                     onClick = { rolSeleccionado = rol },
-                                    label = { Text(rol.name.take(6), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) },
+                                    label = {
+                                        Text(
+                                            text = rol.name,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp)
                                 )
@@ -741,9 +833,14 @@ fun PanelAdminScreen(
                         Button(
                             onClick = {
                                 errorNombre = if (nombre.isBlank()) "El nombre es requerido" else null
-                                errorCorreo = if (correo.isBlank()) "El correo es requerido" else null
-                                if (errorNombre == null && errorCorreo == null) {
-                                    onCrearUsuario(nombre, correo, password, rolSeleccionado)
+                                errorCorreo = when {
+                                    correo.isBlank() -> "El correo es requerido"
+                                    !emailRegex.matches(correo.trim()) -> "Formato de correo inválido"
+                                    else -> null
+                                }
+                                errorPassword = if (password.length < 4) "Mínimo 4 caracteres" else null
+                                if (errorNombre == null && errorCorreo == null && errorPassword == null) {
+                                    onCrearUsuario(nombre.trim(), correo.trim().lowercase(), password, rolSeleccionado)
                                     nombre = ""
                                     correo = ""
                                     password = ""

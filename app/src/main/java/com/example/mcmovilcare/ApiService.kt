@@ -1,5 +1,6 @@
 package com.example.mcmovilcare
 
+import com.example.mcmovilcare.model.Equipo
 import com.example.mcmovilcare.model.OrdenTrabajo
 import com.example.mcmovilcare.model.Usuario
 import retrofit2.Retrofit
@@ -35,6 +36,18 @@ interface ApiService {
 
     @DELETE("usuarios/{id}")
     suspend fun eliminarUsuario(@Path("id") id: String)
+
+    @GET("equipos")
+    suspend fun obtenerEquipos(): List<Equipo>
+
+    @POST("equipos")
+    suspend fun crearEquipo(@Body equipo: Equipo): Equipo
+
+    @PUT("equipos/{id}")
+    suspend fun actualizarEquipo(@Path("id") id: String, @Body equipo: Equipo): Equipo
+
+    @DELETE("equipos/{id}")
+    suspend fun eliminarEquipo(@Path("id") id: String)
 }
 
 object RetrofitClient {

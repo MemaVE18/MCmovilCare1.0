@@ -138,13 +138,13 @@ fun NuevoEquipoScreen(
                 tocoCodigo = true
                 tocoMarca = true
                 tocoModelo = true
-                if (codigoEquipo.isNotBlank() && nombreEquipo.isNotBlank()) {
-                    onGuardarEquipo(codigoEquipo, nombreEquipo, modeloEquipo)
+                if (codigoEquipo.isNotBlank() && nombreEquipo.isNotBlank() && modeloEquipo.isNotBlank()) {
+                    onGuardarEquipo(codigoEquipo.trim(), nombreEquipo.trim(), modeloEquipo.trim())
                 }
             },
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            enabled = codigoEquipo.isNotBlank() && nombreEquipo.isNotBlank()
+            enabled = codigoEquipo.isNotBlank() && nombreEquipo.isNotBlank() && modeloEquipo.isNotBlank()
         ) {
             Text("Guardar Equipo")
         }

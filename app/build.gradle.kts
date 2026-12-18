@@ -16,25 +16,14 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 
-        signingConfigs {
-            create("release") {
-                storeFile = file("mcmovilcare-release.jks")
-                storePassword = "mcmovilcare2026"
-                keyAlias = "mcmovilcare"
-                keyPassword = "mcmovilcare2026"
-            }
-        }
-
-        buildTypes {
-            release {
-                signingConfig = signingConfigs.getByName("release")
-                isMinifyEnabled = false
-                proguardFiles(
-                    getDefaultProguardFile("proguard-android-optimize.txt"),
-                    "proguard-rules.pro"
-                )
-            }
+    signingConfigs {
+        create("release") {
+            storeFile = file("mcmovilcare-release.jks")
+            storePassword = "mcmovilcare2026"
+            keyAlias = "mcmovilcare"
+            keyPassword = "mcmovilcare2026"
         }
     }
 
@@ -44,6 +33,7 @@ android {
             enableUnitTestCoverage = true
         }
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

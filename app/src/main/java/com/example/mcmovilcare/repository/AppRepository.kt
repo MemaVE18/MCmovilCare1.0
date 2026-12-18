@@ -33,6 +33,31 @@ class AppRepository(
 
     suspend fun guardarEquipo(equipo: Equipo) {
         cliente.registrarEquipo(equipo)
+        try {
+            apiService.crearEquipo(equipo)
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun registrarEquipo(equipo: Equipo): Result<Equipo> {
+        return try {
+            val creadoRemoto = apiService.crearEquipo(equipo)
+            cliente.registrarEquipo(creadoRemoto)
+            Result.success(creadoRemoto)
+        } catch (e: Exception) {
+            cliente.registrarEquipo(equipo)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sincronizarEquiposDesdeApi(): Result<List<Equipo>> {
+        return try {
+            val remotos = apiService.obtenerEquipos()
+            remotos.forEach { cliente.registrarEquipo(it) }
+            Result.success(remotos)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     val obtenerOrdenes: Flow<List<OrdenTrabajo>> = admin.obtenerTodasLasOrdenes

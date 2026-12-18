@@ -15,6 +15,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
+import com.example.mcmovilcare.model.Equipo
 import com.example.mcmovilcare.model.OrdenTrabajo
 import com.example.mcmovilcare.model.Rol
 import com.example.mcmovilcare.model.Usuario
@@ -49,6 +50,10 @@ class UiFlujoUsuarioTest {
             override suspend fun crearUsuario(usuario: Usuario): Usuario = usuario
             override suspend fun actualizarUsuario(id: String, usuario: Usuario): Usuario = usuario
             override suspend fun eliminarUsuario(id: String) {}
+            override suspend fun obtenerEquipos(): List<Equipo> = emptyList()
+            override suspend fun crearEquipo(equipo: Equipo): Equipo = equipo
+            override suspend fun actualizarEquipo(id: String, equipo: Equipo): Equipo = equipo
+            override suspend fun eliminarEquipo(id: String) {}
         })
     }
 

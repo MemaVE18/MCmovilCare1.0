@@ -426,11 +426,13 @@ class ViewModelsYRepositoriosTest {
     private class FakeApiService : ApiService {
         var ordenesRemotas: List<OrdenTrabajo> = emptyList()
         var usuariosRemotos: List<Usuario> = emptyList()
+        var equiposRemotos: List<Equipo> = emptyList()
         var excepcionALanzar: Exception? = null
 
         val ordenesCreadas = mutableListOf<OrdenTrabajo>()
         val ordenesActualizadas = mutableListOf<Pair<String, OrdenTrabajo>>()
         val usuariosCreados = mutableListOf<Usuario>()
+        val equiposCreados = mutableListOf<Equipo>()
 
         override suspend fun obtenerOrdenes(): List<OrdenTrabajo> {
             excepcionALanzar?.let { throw it }
@@ -470,6 +472,26 @@ class ViewModelsYRepositoriosTest {
         }
 
         override suspend fun eliminarUsuario(id: String) {
+            excepcionALanzar?.let { throw it }
+        }
+
+        override suspend fun obtenerEquipos(): List<Equipo> {
+            excepcionALanzar?.let { throw it }
+            return equiposRemotos
+        }
+
+        override suspend fun crearEquipo(equipo: Equipo): Equipo {
+            excepcionALanzar?.let { throw it }
+            equiposCreados.add(equipo)
+            return equipo
+        }
+
+        override suspend fun actualizarEquipo(id: String, equipo: Equipo): Equipo {
+            excepcionALanzar?.let { throw it }
+            return equipo
+        }
+
+        override suspend fun eliminarEquipo(id: String) {
             excepcionALanzar?.let { throw it }
         }
     }

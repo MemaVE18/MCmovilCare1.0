@@ -29,28 +29,40 @@ def init_db():
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS usuarios (
-                                                id TEXT PRIMARY KEY,
-                                                nombre TEXT NOT NULL,
-                                                correo TEXT UNIQUE NOT NULL,
-                                                rol TEXT NOT NULL,
-                                                password TEXT NOT NULL
+            id TEXT PRIMARY KEY,
+            nombre TEXT NOT NULL,
+            correo TEXT UNIQUE NOT NULL,
+            rol TEXT NOT NULL,
+            password TEXT NOT NULL
         )
         """
     )
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS ordenes (
-                                               id TEXT PRIMARY KEY,
-                                               equipoModelo TEXT NOT NULL,
-                                               numeroSerie TEXT NOT NULL,
-                                               estado TEXT NOT NULL,
-                                               diagnostico TEXT,
-                                               cotizacionMonto REAL,
-                                               requiereAutorizacion INTEGER NOT NULL DEFAULT 0,
-                                               fechaIngreso TEXT NOT NULL,
-                                               garantia TEXT,
-                                               proximaMantencion TEXT,
-                                               evidencia TEXT
+            id TEXT PRIMARY KEY,
+            equipoModelo TEXT NOT NULL,
+            numeroSerie TEXT NOT NULL,
+            estado TEXT NOT NULL,
+            diagnostico TEXT,
+            cotizacionMonto REAL,
+            requiereAutorizacion INTEGER NOT NULL DEFAULT 0,
+            fechaIngreso TEXT NOT NULL,
+            garantia TEXT,
+            proximaMantencion TEXT,
+            evidencia TEXT
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS equipos (
+            id TEXT PRIMARY KEY,
+            clienteId TEXT NOT NULL,
+            marca TEXT NOT NULL,
+            modelo TEXT NOT NULL,
+            numeroSerie TEXT NOT NULL,
+            accesorios TEXT NOT NULL
         )
         """
     )
@@ -82,6 +94,19 @@ def init_db():
             ],
         )
 
+    if cur.execute("SELECT COUNT(*) FROM equipos").fetchone()[0] == 0:
+        cur.executemany(
+            """
+            INSERT INTO equipos (id, clienteId, marca, modelo, numeroSerie, accesorios)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("1", "3", "Samsung", "Galaxy S22", "SN123", "Cargador original"),
+                ("2", "3", "Apple", "MacBook Pro M1", "SN456", "Cargador y bolso"),
+                ("3", "3", "Apple", "iPhone 13", "SN789", "Cable USB-C a Lightning"),
+            ],
+        )
+
     conn.commit()
     conn.close()
 
@@ -109,6 +134,15 @@ class OrdenTrabajoSchema(BaseModel):
     garantia: Optional[str] = "Garantia 90 dias vigente"
     proximaMantencion: Optional[str] = "15-04-2027"
     evidencia: Optional[str] = "Equipo ingresado sin danos adicionales en carcasa"
+
+
+class EquipoSchema(BaseModel):
+    id: Optional[str] = None
+    clienteId: str
+    marca: str
+    modelo: str
+    numeroSerie: str
+    accesorios: str = "Sin accesorios"
 
 
 @app.get("/usuarios")
@@ -211,9 +245,9 @@ def actualizar_orden(id: str, orden: OrdenTrabajoSchema):
     cur = conn.execute(
         """
         UPDATE ordenes SET
-                           equipoModelo = ?, numeroSerie = ?, estado = ?, diagnostico = ?,
-                           cotizacionMonto = ?, requiereAutorizacion = ?, fechaIngreso = ?,
-                           garantia = ?, proximaMantencion = ?, evidencia = ?
+            equipoModelo = ?, numeroSerie = ?, estado = ?, diagnostico = ?,
+            cotizacionMonto = ?, requiereAutorizacion = ?, fechaIngreso = ?,
+            garantia = ?, proximaMantencion = ?, evidencia = ?
         WHERE id = ?
         """,
         (
@@ -245,4 +279,70 @@ def eliminar_orden(id: str):
     conn.close()
     if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
+    return {"deleted": id}
+
+
+@app.get("/equipos")
+def obtener_equipos():
+    conn = get_conn()
+    rows = conn.execute("SELECT * FROM equipos").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+@app.post("/equipos")
+def crear_equipo(equipo: EquipoSchema):
+    eid = equipo.id or str(uuid.uuid4())[:6]
+    conn = get_conn()
+    conn.execute(
+        """
+        INSERT OR REPLACE INTO equipos (id, clienteId, marca, modelo, numeroSerie, accesorios)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            eid,
+            equipo.clienteId.strip(),
+            equipo.marca.strip(),
+            equipo.modelo.strip(),
+            equipo.numeroSerie.strip(),
+            equipo.accesorios.strip(),
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return {**equipo.model_dump(), "id": eid}
+
+
+@app.put("/equipos/{id}")
+def actualizar_equipo(id: str, equipo: EquipoSchema):
+    conn = get_conn()
+    cur = conn.execute(
+        """
+        UPDATE equipos SET clienteId = ?, marca = ?, modelo = ?, numeroSerie = ?, accesorios = ?
+        WHERE id = ?
+        """,
+        (
+            equipo.clienteId.strip(),
+            equipo.marca.strip(),
+            equipo.modelo.strip(),
+            equipo.numeroSerie.strip(),
+            equipo.accesorios.strip(),
+            id,
+        ),
+    )
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Equipo no encontrado")
+    return {**equipo.model_dump(), "id": id}
+
+
+@app.delete("/equipos/{id}")
+def eliminar_equipo(id: str):
+    conn = get_conn()
+    cur = conn.execute("DELETE FROM equipos WHERE id = ?", (id,))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Equipo no encontrado")
     return {"deleted": id}
