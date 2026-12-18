@@ -22,27 +22,27 @@ El proyecto implementa el patron de arquitectura MVVM (Model-View-ViewModel) jun
 ## Endpoints API REST
 
 ### Backend Propio (FastAPI + SQLite)
-- **URL Base (emulador Android):** `http://10.0.2.2:8000/`
-    - `GET /ordenes` — Lista todas las ordenes de trabajo.
-    - `POST /ordenes` — Crea una nueva orden de trabajo.
-    - `PUT /ordenes/{id}` — Actualiza estado, diagnostico, garantia o autorizacion de una orden.
-    - `DELETE /ordenes/{id}` — Elimina una orden de trabajo.
-    - `GET /usuarios` — Lista los usuarios registrados.
-    - `POST /usuarios` — Registra un nuevo usuario.
-    - `PUT /usuarios/{id}` — Actualiza datos de un usuario o su contrasena.
-    - `DELETE /usuarios/{id}` — Elimina un usuario.
-    - `GET /equipos` — Lista los equipos registrados.
-    - `POST /equipos` — Registra un nuevo equipo.
-    - `PUT /equipos/{id}` — Actualiza los datos de un equipo.
-    - `DELETE /equipos/{id}` — Elimina un equipo.
+- **URL Base (emulador Android):** `[http://10.0.2.2:8000/](http://10.0.2.2:8000/)`
+  - `GET /ordenes` — Lista todas las ordenes de trabajo.
+  - `POST /ordenes` — Crea una nueva orden de trabajo.
+  - `PUT /ordenes/{id}` — Actualiza estado, diagnostico, garantia o autorizacion de una orden.
+  - `DELETE /ordenes/{id}` — Elimina una orden de trabajo.
+  - `GET /usuarios` — Lista los usuarios registrados.
+  - `POST /usuarios` — Registra un nuevo usuario.
+  - `PUT /usuarios/{id}` — Actualiza datos de un usuario o su contrasena.
+  - `DELETE /usuarios/{id}` — Elimina un usuario.
+  - `GET /equipos` — Lista los equipos registrados.
+  - `POST /equipos` — Registra un nuevo equipo.
+  - `PUT /equipos/{id}` — Actualiza los datos de un equipo.
+  - `DELETE /equipos/{id}` — Elimina un equipo.
 
 ### API Externa Publica (mindicador.cl)
-- **URL Base:** `https://mindicador.cl/`
-    - `GET /api` — Obtiene el valor actual del Dolar observado y la UF para mostrarlos en `IndicadoresCard`, sin interferir con los microservicios propios ni con Room.
+- **URL Base:** `[https://mindicador.cl/](https://mindicador.cl/)`
+  - `GET /api` — Obtiene el valor actual del Dolar observado y la UF para mostrarlos en `IndicadoresCard`, sin interferir con los microservicios propios ni con Room.
 
 ## APK Firmado y Keystore (.jks)
 - **Ubicacion del keystore (`.jks`):** `app/mcmovilcare-release.jks` (configurado en `app/build.gradle.kts` dentro de `signingConfigs.release`).
-- **Ubicacion del APK firmado:** `app/release/` (generado desde **Build > Generate Signed App Bundle or APK** o mediante `./gradlew assembleRelease`).
+- **Ubicacion del APK firmado:** `app/build/outputs/apk/release/app-release.apk` (generado con `.\gradlew assembleRelease`).
 
 ## Pasos para Ejecutar
 
@@ -51,4 +51,36 @@ El proyecto implementa el patron de arquitectura MVVM (Model-View-ViewModel) jun
    ```powershell
    cd backend
    pip install -r requirements.txt
-   uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+   python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+2. Al iniciar, se creara automaticamente `mcmovilcare_backend.db` con las tablas y usuarios semilla.
+
+### Aplicacion Movil (Android Studio)
+1. Abrir Android Studio y seleccionar **Clone** (o **Get from VCS**).
+2. Copiar la URL `[https://github.com/MemaVE18/MCmovilCare1.0.git](https://github.com/MemaVE18/MCmovilCare1.0.git)`, pegarla en el apartado de clonacion y seleccionar la carpeta de destino.
+3. Esperar a que Gradle descargue las dependencias y termine la sincronizacion (**Sync Project with Gradle Files**).
+4. Configurar un emulador o conectar un dispositivo fisico con **Android 7.0 (API 24)** o superior.
+5. Presionar el boton **Run 'app'** (`Shift + F10`) en Android Studio.
+6. Para pruebas rapidas en el login sin crear usuarios previos, ingresar con:
+  - **Admin:** `admin@duoc.cl` / `1234`
+  - **Tecnico:** `tecnico@duoc.cl` / `1234`
+  - **Cliente:** `cliente@duoc.cl` / `1234`
+  - **Supervisor:** `supervisor@duoc.cl` / `1234`
+
+## Testing
+1. **Pruebas unitarias (sin emulador):** en la terminal de la raiz del proyecto ejecutar `.\gradlew testDebugUnitTest` (29 pruebas con JUnit, MockK y Coroutines Test).
+2. **Pruebas instrumentadas (con emulador o dispositivo encendido):** en el panel izquierdo, dirigirse a `app > src > androidTest > java > com.example.mcmovilcare`, hacer clic derecho y seleccionar **Run 'Tests in 'com.example.mcmovilcare''** (19 pruebas con Room in-memory, Espresso y Compose UI Test).
+
+## Visualizar Cobertura del Testing
+1. Con el emulador encendido, abrir la pestana **Terminal** en Android Studio en la raiz del proyecto.
+2. Ejecutar el comando:
+   ```powershell
+   .\gradlew createDebugCoverageReport
+   ```
+
+## Evidencia de Trabajo Colaborativo
+- **Repositorio Git:** `[https://github.com/MemaVE18/MCmovilCare1.0.git](https://github.com/MemaVE18/MCmovilCare1.0.git)`
+- Para visualizar el historial y la distribucion de commits por integrante:
+  ```bash
+  git shortlog -sn
+  ```
